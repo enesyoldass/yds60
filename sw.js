@@ -1,8 +1,8 @@
 // İçerik ya da kod değişince SURUM'ü artır; telefonda "Yeni içerik hazır" çıkar.
-const SURUM = 'yds-2';
+const SURUM = 'yds-3';
 const DOSYALAR = ['./', 'index.html', 'stil.css', 'uygulama.js', 'manifest.webmanifest', 'simge-180.png', 'simge-512.png',
   'icerik/seviye.js', 'icerik/hafta1-kelime.js', 'icerik/hafta1-ders.js', 'icerik/hafta1-sonu.js',
-  'icerik/hafta2-kelime.js', 'icerik/hafta2-ders.js', 'icerik/hafta2-sonu.js', 'icerik/cikmis.js',
+  'icerik/hafta2-kelime.js', 'icerik/hafta2-ders.js', 'icerik/hafta2-sonu.js', 'icerik/cikmis.js', 'icerik/strateji.js',
   'ses/gun1.m4a', 'ses/gun2.m4a', 'ses/gun3.m4a', 'ses/gun4.m4a', 'ses/gun5.m4a',
   'ses/gun6.m4a', 'ses/gun7.m4a', 'ses/gun8.m4a', 'ses/gun9.m4a', 'ses/gun10.m4a'];
 self.addEventListener('install', e => e.waitUntil(caches.open(SURUM).then(c => c.addAll(DOSYALAR.map(f => new Request(f, { cache: 'reload' }))))));

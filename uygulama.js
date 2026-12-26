@@ -35,6 +35,12 @@ units.forEach(u => {
   u.words.forEach(w => W[w[0]] = { w:w[0], pos:w[1], tr:w[2], ex:w[3], exTr:w[4], unit:u });
 });
 YDS.extra.forEach(a => mk(a,null,'extra'));
+/* Strateji rehberi */
+const guides = YDS.guides;
+guides.forEach(u => { u.kind = 'guide'; u.g = u.questions.map(a => mk(a,null,u.id)); u.r = u.passages.flatMap(p => p.qs.map(a => mk(a,p,u.id))); });
+const unitOf = id => units.find(u => u.id === id) || guides.find(u => u.id === id);
+const GUIDE = { kelime:'st_kelime', gramer:'st_gramer', cumle:'st_cumle', ceviri:'st_ceviri', paragraf:'st_oku2', diyalog:'st_diyalog', yakin:'st_diyalog', cloze:'st_cloze', ptamam:'st_butun', anlam:'st_butun' };
+const guideOf = q => unitOf(q.kind === 'gramer' && ['baglac','edat'].includes(q.topic) ? 'st_baglac' : GUIDE[q.kind]);
 units.forEach(u => {
   const p = (YDS.past||{})[u.id]; if (!p) { u.p = []; return; }
   u.book = YDS.booklets[p[0]];
@@ -51,6 +57,7 @@ const pct = (a,b) => b ? Math.round(100*a/b) : 0;
 const mainStep = u => u.kind === 'sun' ? ['test'] : ['gramer','oku'];
 const doneOf = (u,s) => (S.done[u.id]||{})[s];
 const complete = u => mainStep(u).every(s => doneOf(u,s));
+const guideToday = () => guides.filter(u => (doneOf(u,'strateji')||{}).d === today()).pop() || guides.find(u => !doneOf(u,'strateji'));
 const completeDate = u => complete(u) ? mainStep(u).map(s => doneOf(u,s).d).sort().pop() : null;
 
 function currentUnit() {
@@ -105,7 +112,7 @@ const band = () => !S.place || !S.place.done ? null : S.place.score < 13 ? 'low'
 const weakN = () => band() === 'low' ? 8 : 5;
 function weakItems() {
   const r = rng(today() + log().q);
-  return Object.values(Q).filter(q => !q.passage && (q.src === 'extra' || (q.src === 'place' && band()) || units.some(u => u.id === q.src && complete(u))))
+  return Object.values(Q).filter(q => !q.passage && (q.src === 'extra' || (q.src === 'place' && band()) || units.some(u => u.id === q.src && complete(u)) || (S.done[q.src]||{}).strateji))
     .map(q => { const a = S.ans[q.id]; return { q, s: weakness(q.topic)*2.5 + (a ? 0 : 1.2) + (a && !a.last ? .8 : 0) - (a && a.d === today() ? 4 : 0) + r()*.4 }; })
     .sort((a,b) => b.s-a.s).slice(0,weakN()).map(x => x.q);
 }
@@ -129,10 +136,12 @@ const task = (a,v,title,sub,right,done) => `<button class="task ${done?'done':''
 const res = d => d ? `${d.ok}/${d.n}` : '';
 
 const pastTask = u => task('quiz', u.id+':cikmis', 'Çıkmış sorular', `${u.book.name} YDS, ${u.p.length} soru`, res(doneOf(u,'cikmis')) || (u.kind==='weekday'?'10 dk':'20 dk'), doneOf(u,'cikmis'));
+const guideTask = (u, daily) => { const d = doneOf(u,'strateji'), n = u.g.length+u.r.length; return task('lesson', u.id+':strateji', (daily?'Strateji: ':'')+u.title, daily ? (n ? `Yöntem, örnek ve ${n} soru` : 'Kısa okuma') : u.sub, d ? (d.n ? res(d) : '') : daily ? (n ? '15 dk' : '5 dk') : '', d); };
 function unitTasks(u) {
   const due = dueWords().length, nw = newWords().length, out = [];
   const did = (S.log[today()]||{}).c;
   out.push(task('cards','', 'Kelime kartları', due+nw ? `${nw} yeni, ${due} tekrar` : did ? 'Bugünkü kartlar bitti' : 'Bugün kart yok', due+nw ? '10-15 dk' : '', !(due+nw) && did));
+  const gd = guideToday(); if (gd) out.push(guideTask(gd, true));
   if (u.kind === 'sun') {
     out.push(task('lesson', u.id+':test', 'Karışık test', '20 soru, süre yok', res(doneOf(u,'test')) || '35 dk', doneOf(u,'test')));
   } else {
@@ -179,7 +188,7 @@ const SCREEN = {
   dersler() {
     const weeks = [...new Set(units.map(u=>u.week))];
     let wd = 0;
-    return '<h1>Dersler</h1>' + weeks.map(w => { wd = 0; return `<h2>${w}. hafta</h2>` + units.filter(u=>u.week===w).map(u => {
+    return '<h1>Dersler</h1><h2>Strateji rehberi</h2><p class="mut small">Her soru türüne nasıl yaklaşılır? Sırayla git ya da istediğini aç.</p>' + guides.map(u => guideTask(u)).join('') + weeks.map(w => { wd = 0; return `<h2>${w}. hafta</h2>` + units.filter(u=>u.week===w).map(u => {
       const label = u.kind==='weekday' ? `${++wd}. gün` : u.kind==='sat' ? 'Cumartesi' : 'Pazar', st = mainStep(u).map(s=>doneOf(u,s)).filter(Boolean);
       return task('unit',u.id,u.title,label, st.length ? `${st.reduce((a,d)=>a+d.ok,0)}/${st.reduce((a,d)=>a+d.n,0)}` : '', complete(u)); }).join(''); }).join('') + '<p class="mut small">Sonraki haftalar, ilerlemene göre eklenecek.</p>';
   },
@@ -217,17 +226,18 @@ const VIEW = {
     <button class="link" data-a="say">Sesli oku</button>`;
   },
   lesson() {
-    const u = view.unit, n = view.step === 'test' ? u.g.length+u.r.length : u.g.length;
-    return `<div class="top"><button data-a="close" aria-label="Kapat">✕</button></div><h1>${u.title}</h1><div class="lesson">${u.lesson}</div><button class="btn" data-a="quiz" data-v="${u.id}:${view.step}">${n} soruya geç</button>`;
+    const u = view.unit, n = view.step === 'gramer' ? u.g.length : u.g.length+u.r.length;
+    return `<div class="top"><button data-a="close" aria-label="Kapat">✕</button></div><h1>${u.title}</h1><div class="lesson">${u.lesson}</div>${n ? `<button class="btn" data-a="quiz" data-v="${u.id}:${view.step}">${u.kind === 'guide' ? `Yöntemi dene, ${n} soru` : `${n} soruya geç`}</button>` : `<button class="btn" data-a="read" data-v="${u.id}">Okudum</button>`}`;
   },
   quiz() {
     const v = view, q = v.items[v.i];
     if (!q) return quizEnd();
+    if (v.help) { const g = guideOf(q); return `<div class="top"><button data-a="help" aria-label="Soruya dön">✕</button></div><h1>${g.title}</h1><div class="lesson">${g.lesson}</div><button class="btn" data-a="help">Soruya dön</button>`; }
     const ord = v.order[q.id], sel = v.sel, chk = v.checked, L = 'ABCDE';
     const body = `<div><div class="kind">${q.src==='past'?'Çıkmış soru, ':''}${KIND[q.kind]}</div><p class="stem" lang="en">${q.kind==='cloze'&&q.passage?`${q.stem} numaralı boşluk`:br(q.stem)}</p>${q.src==='past'?`${pdfLink(q)}<p class="mut small" style="margin:12px 0">Soruyu ÖSYM kitapçığında çöz, şıkkını burada işaretle.</p>`:''}<div class="${q.src==='past'?'letters':''}">${ord.map((o,k) => `<button class="opt ${chk?(o===0?'ok':o===sel?'no':''):o===sel?'sel':''}" data-a="pick" data-v="${o}" ${chk?'disabled':''} aria-pressed="${o===sel}"><i>${L[k]}</i>${q.src==='past'?'':`<span>${esc(q.opts[o])}</span>`}</button>`).join('')}</div>
       ${chk ? `<div class="exp ${sel===0?'ok':'no'}" role="status"><strong>${sel===0?'Doğru':'Yanlış'}</strong>${q.exp}</div><button class="btn" data-a="next">${v.i+1<v.items.length?'Sonraki soru':'Bitir'}</button>`
       : v.mode === 'place' ? `<div class="go"><button class="btn" data-a="answer" ${sel==null?'disabled':''}>Sonraki soru</button><button class="btn sec" data-a="skip">Bilmiyorum</button></div>`
-      : `<div class="go"><button class="btn" data-a="check" ${sel==null?'disabled':''}>Kontrol et</button></div>`}</div>`;
+      : `<div class="go"><button class="btn" data-a="check" ${sel==null?'disabled':''}>Kontrol et</button></div>`}${v.mode === 'place' ? '' : '<button class="link" data-a="help">Bu soru türü nasıl çözülür?</button>'}</div>`;
     return topBar(v.i, v.items.length, `${v.i+1} / ${v.items.length}`) + (q.passage ? `<div class="split"><article class="pass" lang="en"><h3>${esc(q.passage.title)}</h3><p>${esc(q.passage.text)}</p></article>${body}</div>` : body);
   },
   result() {
@@ -245,7 +255,7 @@ function quizEnd() {
 
 function startQuiz(items, mode, key) {
   const r = key && S.run[key] ? S.run[key] : {}, order = {};
-  items.forEach(q => order[q.id] = q.src==='past' ? [...'ABCDE'].map(l => q.opts.indexOf(l)) : shuffle(q.opts.length, q.id + (mode==='place' ? '' : ((S.ans[q.id]||{}).n||0) + today())));
+  items.forEach(q => order[q.id] = q.src==='past' ? [...'ABCDE'].map(l => q.opts.indexOf(l)) : q.kind==='anlam' ? ['I','II','III','IV','V'].map(l => q.opts.indexOf(l)) : shuffle(q.opts.length, q.id + (mode==='place' ? '' : ((S.ans[q.id]||{}).n||0) + today())));
   view = { type:'quiz', items, mode, key, order, sel:null, checked:false, res:{...r}, i:0 };
   while (view.i < items.length && items[view.i].id in view.res) view.i++;
   render();
@@ -286,6 +296,7 @@ function summary() {
   return ['YDS 60+ ilerleme özeti, ' + today(), S.place && S.place.done ? `Seviye testi: ${S.place.score}/40 (${S.place.done})` : 'Seviye testi: çözülmedi',
     'Konular (son 20 cevap): ' + Object.keys(S.topics).map(t=>`${TOPIC[t]} ${S.topics[t].reduce((a,b)=>a+b,0)}/${S.topics[t].length}`).join(', '),
     'Dersler: ' + (units.flatMap(u=>mainStep(u).filter(s=>doneOf(u,s)).map(s=>`${u.id}/${s} ${res(doneOf(u,s))}`)).join(', ') || 'yok'),
+    'Strateji: ' + (guides.filter(u=>doneOf(u,'strateji')).map(u=>`${u.title} ${res(doneOf(u,'strateji'))}`).join(', ') || 'yok'),
     `Kelime: ${Object.keys(S.words).length} görüldü, ${known()} oturdu. Zorlananlar: ${hard.join(', ')||'yok'}`,
     'Bekleyen yanlışlar: ' + (Object.keys(S.mist).join(', ')||'yok'),
     'Günler: ' + L.slice(-14).map(([d,l])=>`${d.slice(5)}: ${l.q} soru, ${l.c} kart`).join('; ')].join('\n');
@@ -300,15 +311,17 @@ async function backup() {
 /* ---------- Olaylar ---------- */
 const ACT = {
   tab(v) { tab = v; view = null; render(); },
-  close() { if (view && view.type === 'result') tab = 'bugun'; view = null; render(); },
+  close() { if (view && view.help) return ACT.help(); if (view && view.type === 'result') tab = 'bugun'; view = null; render(); },
   place: startPlace,
   result() { view = { type:'result' }; render(); },
   cards() { const q = [...dueWords(), ...newWords()]; if (!q.length) return; view = { type:'cards', queue:q, total:q.length, flip:false, missed:new Set() }; render(); },
   flip() { view.flip = !view.flip; render(true); },
   say() { say(view.queue[0]); },
   grade(v) { const w = view.queue.shift(); grade(w,+v); if (v === '0') { view.missed.add(w); view.queue.splice(Math.min(5,view.queue.length),0,w); } view.flip = false; render(); },
-  lesson(v) { const [u,s] = v.split(':'); view = { type:'lesson', unit:units.find(x=>x.id===u), step:s }; render(); },
-  quiz(v) { const [id,s] = v.split(':'), u = units.find(x=>x.id===id); startQuiz(s==='cikmis' ? u.p : s==='oku' ? u.r : s==='test' ? [...u.g,...u.r] : u.g, 'unit', v); },
+  lesson(v) { const [u,s] = v.split(':'); view = { type:'lesson', unit:unitOf(u), step:s }; render(); },
+  help() { view.help = !view.help; render(); },
+  read(v) { (S.done[v] = S.done[v]||{}).strateji = { d:today(), ok:0, n:0 }; save(); ACT.close(); },
+  quiz(v) { const [id,s] = v.split(':'), u = unitOf(id); startQuiz(s==='cikmis' ? u.p : s==='oku' ? u.r : s==='test' || s==='strateji' ? [...u.g,...u.r] : u.g, 'unit', v); },
   mist() { const i = mistDue().slice(0,10).map(x=>Q[x]); if (i.length) startQuiz(i,'mist'); },
   weak() { startQuiz(weakItems(),'weak'); },
   unit(v) { const u = units.find(x=>x.id===v); view = { type:'unit', unit:u }; render(); },
@@ -338,6 +351,7 @@ document.addEventListener('change', async e => {
 document.addEventListener('keydown', e => {
   if (!view || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === 'Escape') return ACT.close();
+  if (view.help) return;
   if (view.type === 'quiz' && view.items[view.i]) {
     const n = '12345'.indexOf(e.key);
     if (n >= 0 && !view.checked) ACT.pick(view.order[view.items[view.i].id][n]);
@@ -362,6 +376,6 @@ if ('serviceWorker' in navigator && !new URLSearchParams(location.search).has('n
     document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(()=>{}); });
   }).catch(()=>{});
 }
-window.YDSTest = { Q, W, units, placeItems, get S() { return S; }, currentUnit, newWords, dueWords, weakItems, summary };
+window.YDSTest = { Q, W, units, guides, placeItems, get S() { return S; }, currentUnit, newWords, dueWords, weakItems, summary };
 render();
 })();
