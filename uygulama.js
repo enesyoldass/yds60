@@ -3,7 +3,7 @@
 const KEY = 'yds60', EXAM = '2027-03-28', NEW_PER_DAY = 15;
 const STEPS_DAYS = [0, 1, 3, 7, 14, 30, 60];
 const TOPIC = { yapi:'Cümle yapısı', zaman:'Zamanlar', modal:'Modal ve passive', baglac:'Bağlaçlar', edat:'Edatlar', clause:'Relative ve noun clause', fiilimsi:'If, gerund, kısaltmalar', kelime:'Kelime', cumle:'Cümle tamamlama', ceviri:'Çeviri', diyalog:'Diyalog ve yakın anlam', okuma:'Paragraf' };
-const KIND = { kelime:'Kelime', gramer:'Dil bilgisi', cumle:'Cümle tamamlama', ceviri:'Çeviri', paragraf:'Paragraf', diyalog:'Diyalog tamamlama', yakin:'Anlamca en yakın cümle', cloze:'Cloze test' };
+const KIND = { kelime:'Kelime', gramer:'Dil bilgisi', cumle:'Cümle tamamlama', ceviri:'Çeviri', paragraf:'Paragraf', diyalog:'Diyalog tamamlama', yakin:'Anlamca en yakın cümle', cloze:'Cloze test', ptamam:'Paragraf tamamlama', anlam:'Anlam bütünlüğünü bozan cümle' };
 const DAYS = ['Paz','Pzt','Sal','Çar','Per','Cum','Cmt'];
 const $ = s => document.querySelector(s), app = $('#app'), audio = $('#audio');
 
@@ -35,6 +35,11 @@ units.forEach(u => {
   u.words.forEach(w => W[w[0]] = { w:w[0], pos:w[1], tr:w[2], ex:w[3], exTr:w[4], unit:u });
 });
 YDS.extra.forEach(a => mk(a,null,'extra'));
+units.forEach(u => {
+  const p = (YDS.past||{})[u.id]; if (!p) { u.p = []; return; }
+  u.book = YDS.booklets[p[0]];
+  u.p = p[1].map(n => { const x = YDS.pastQ(p[0], n); return Q[x.id] = { id:x.id, kind:x.kind, topic:x.topic, stem:`${u.book.name} YDS, ${n}. soru`, opts:[x.ans, ...'ABCDE'.replace(x.ans,'')], exp:`Doğru şık <b>${x.ans}</b>. ${x.hint||''}`, passage:null, src:'past', page:x.page, url:u.book.url }; });
+});
 const weekdayUnits = units.filter(u => u.kind === 'weekday');
 
 /* ---------- Yardımcılar ---------- */
@@ -123,6 +128,7 @@ const topBar = (i,n,label) => `<div class="top"><button data-a="close" aria-labe
 const task = (a,v,title,sub,right,done) => `<button class="task ${done?'done':''}" data-a="${a}" data-v="${v}"><i class="mark" style="font-style:normal">${done?'✓':''}</i><span><b>${title}</b><small>${sub}</small></span><em>${right}</em></button>`;
 const res = d => d ? `${d.ok}/${d.n}` : '';
 
+const pastTask = u => task('quiz', u.id+':cikmis', 'Çıkmış sorular', `${u.book.name} YDS, ${u.p.length} soru`, res(doneOf(u,'cikmis')) || (u.kind==='weekday'?'10 dk':'20 dk'), doneOf(u,'cikmis'));
 function unitTasks(u) {
   const due = dueWords().length, nw = newWords().length, out = [];
   const did = (S.log[today()]||{}).c;
@@ -133,6 +139,7 @@ function unitTasks(u) {
     out.push(task('lesson', u.id+':gramer', u.kind === 'sat' ? 'Gramer tekrarı' : 'Gramer: ' + u.title, `Kısa anlatım ve ${u.g.length} soru`, res(doneOf(u,'gramer')) || (u.kind==='sat'?'30 dk':'25 dk'), doneOf(u,'gramer')));
     out.push(task('quiz', u.id+':oku', u.kind === 'sat' ? `Okuma: ${u.passages.length} paragraf` : 'Okuma: ' + u.passages[0].title, `${u.r.length} soru`, res(doneOf(u,'oku')) || (u.kind==='sat'?'40 dk':'10 dk'), doneOf(u,'oku')));
   }
+  if (u.p.length) out.push(pastTask(u));
   const md = mistDue().length;
   if (u.kind === 'sun' || md) out.push(task('mist','', 'Yanlış tekrarı', md ? `${md} soru bekliyor` : 'Bekleyen yanlış yok', md ? '10 dk' : '', !md));
   if (u.kind === 'weekday') {
@@ -154,7 +161,10 @@ const SCREEN = {
     }
     if (!u) return h + `<div class="card"><h2 style="margin-top:0">Yüklü dersler bitti</h2><p>Yeni hafta için İlerleme'den özetini paylaş. Bu arada kelime ve yanlış tekrarına devam et.</p></div>` + task('cards','','Kelime kartları',`${dueWords().length} tekrar`,'',!dueWords().length) + task('mist','','Yanlış tekrarı',`${mistDue().length} soru`,'',!mistDue().length) + task('weak','','Zayıf konu antrenmanı',`${weakN()} soru`,'',false);
     h += `<h2>${u.kind === 'weekday' ? `${u.week}. hafta, ${weekdayUnits.filter(x=>x.week===u.week).indexOf(u)+1}. gün` : u.kind === 'sat' ? 'Cumartesi' : 'Pazar'}</h2>` + unitTasks(u);
-    if (complete(u)) h += `<p class="mut">Bugünün dersi tamam. Fazlasını istersen Dersler'den ilerleyebilirsin.</p>`;
+    if (complete(u)) {
+      const nx = weekdayUnits.find(x => !complete(x)) || units.find(x => !complete(x));
+      h += nx ? `<p class="mut">Bugünün dersi tamam. İstersen önden gidebilirsin.</p><button class="btn sec" data-a="unit" data-v="${nx.id}">Sıradaki derse geç: ${nx.title}</button>` : '<p class="mut">Yüklü bütün dersler tamam. Yeni hafta için İlerleme\'den özetini paylaş.</p>';
+    }
     return h;
   },
   kelime() {
@@ -177,7 +187,7 @@ const SCREEN = {
     const all = Object.keys(S.mist).filter(i=>Q[i]), due = mistDue().length;
     if (!all.length) return '<h1>Yanlışlar</h1><div class="card"><p style="margin:0">Henüz yanlışın yok. Yanlış yaptığın sorular buraya gelir, iki ayrı günde doğru yapınca çıkar.</p></div>';
     return `<h1>Yanlışlar</h1><div class="card"><p><b>${due}</b> soru bugün tekrar bekliyor. İki kez doğru yaptığın soru listeden çıkar.</p><button class="btn" data-a="mist" ${due?'':'disabled'}>${due?`Tekrar et (${Math.min(due,10)} soru)`:'Bugünlük bitti'}</button></div>` +
-      all.reverse().map(i => { const q = Q[i]; return `<details><summary>${br(q.stem.length>1 && q.kind!=='cloze' ? q.stem : q.passage.title+' '+q.stem)}</summary><p class="mut small">${TOPIC[q.topic]}${q.passage?' · '+q.passage.title:''}</p><p><b>${esc(q.opts[0])}</b></p><p>${q.exp}</p></details>`; }).join('');
+      all.reverse().map(i => { const q = Q[i]; return `<details><summary>${br(q.src==='past' || q.kind!=='cloze' ? q.stem : q.passage.title+' '+q.stem)}</summary><p class="mut small">${TOPIC[q.topic]}${q.passage?' · '+q.passage.title:''}</p>${q.src==='past' ? `<p>${q.exp}</p>${pdfLink(q)}` : `<p><b>${esc(q.opts[0])}</b></p><p>${q.exp}</p>`}</details>`; }).join('');
   },
   ilerleme() {
     const L = Object.values(S.log), q = L.reduce((a,l)=>a+l.q,0), ok = L.reduce((a,l)=>a+l.ok,0), days = L.filter(l=>l.q+l.c).length;
@@ -189,6 +199,7 @@ const SCREEN = {
     return h;
   }
 };
+const pdfLink = q => `<a class="btn sec" href="${q.url}#page=${q.page}" target="_blank" rel="noopener">Kitapçığı aç, PDF sayfası ${q.page}</a>`;
 const meter = t => { const a = S.topics[t], ok = a.reduce((x,y)=>x+y,0); return `<div class="meter"><div><span>${TOPIC[t]}</span><span class="mut">${ok}/${a.length}</span></div><div class="bar"><i style="width:${pct(ok,a.length)}%"></i></div></div>`; };
 const bandText = () => ({ low:'Temel gramere ağırlık veriyoruz. Zayıf konu antrenmanın 8 soruya çıktı.', mid:'Plan olduğu gibi uygun. Zayıf konuların antrenmanda öne çıkacak.', high:'Temelin iyi. Özetini Claude\'a gönder, soru tiplerine daha erken geçelim.' }[band()]);
 function wordList(f) {
@@ -213,7 +224,7 @@ const VIEW = {
     const v = view, q = v.items[v.i];
     if (!q) return quizEnd();
     const ord = v.order[q.id], sel = v.sel, chk = v.checked, L = 'ABCDE';
-    const body = `<div><div class="kind">${KIND[q.kind]}</div><p class="stem" lang="en">${q.kind==='cloze'?`${q.stem} numaralı boşluk`:br(q.stem)}</p>${ord.map((o,k) => `<button class="opt ${chk?(o===0?'ok':o===sel?'no':''):o===sel?'sel':''}" data-a="pick" data-v="${o}" ${chk?'disabled':''} aria-pressed="${o===sel}"><i>${L[k]}</i><span>${esc(q.opts[o])}</span></button>`).join('')}
+    const body = `<div><div class="kind">${q.src==='past'?'Çıkmış soru, ':''}${KIND[q.kind]}</div><p class="stem" lang="en">${q.kind==='cloze'&&q.passage?`${q.stem} numaralı boşluk`:br(q.stem)}</p>${q.src==='past'?`${pdfLink(q)}<p class="mut small" style="margin:12px 0">Soruyu ÖSYM kitapçığında çöz, şıkkını burada işaretle.</p>`:''}<div class="${q.src==='past'?'letters':''}">${ord.map((o,k) => `<button class="opt ${chk?(o===0?'ok':o===sel?'no':''):o===sel?'sel':''}" data-a="pick" data-v="${o}" ${chk?'disabled':''} aria-pressed="${o===sel}"><i>${L[k]}</i>${q.src==='past'?'':`<span>${esc(q.opts[o])}</span>`}</button>`).join('')}</div>
       ${chk ? `<div class="exp ${sel===0?'ok':'no'}" role="status"><strong>${sel===0?'Doğru':'Yanlış'}</strong>${q.exp}</div><button class="btn" data-a="next">${v.i+1<v.items.length?'Sonraki soru':'Bitir'}</button>`
       : v.mode === 'place' ? `<div class="go"><button class="btn" data-a="answer" ${sel==null?'disabled':''}>Sonraki soru</button><button class="btn sec" data-a="skip">Bilmiyorum</button></div>`
       : `<div class="go"><button class="btn" data-a="check" ${sel==null?'disabled':''}>Kontrol et</button></div>`}</div>`;
@@ -234,7 +245,7 @@ function quizEnd() {
 
 function startQuiz(items, mode, key) {
   const r = key && S.run[key] ? S.run[key] : {}, order = {};
-  items.forEach(q => order[q.id] = shuffle(q.opts.length, q.id + (mode==='place' ? '' : ((S.ans[q.id]||{}).n||0) + today())));
+  items.forEach(q => order[q.id] = q.src==='past' ? [...'ABCDE'].map(l => q.opts.indexOf(l)) : shuffle(q.opts.length, q.id + (mode==='place' ? '' : ((S.ans[q.id]||{}).n||0) + today())));
   view = { type:'quiz', items, mode, key, order, sel:null, checked:false, res:{...r}, i:0 };
   while (view.i < items.length && items[view.i].id in view.res) view.i++;
   render();
@@ -297,7 +308,7 @@ const ACT = {
   say() { say(view.queue[0]); },
   grade(v) { const w = view.queue.shift(); grade(w,+v); if (v === '0') { view.missed.add(w); view.queue.splice(Math.min(5,view.queue.length),0,w); } view.flip = false; render(); },
   lesson(v) { const [u,s] = v.split(':'); view = { type:'lesson', unit:units.find(x=>x.id===u), step:s }; render(); },
-  quiz(v) { const [id,s] = v.split(':'), u = units.find(x=>x.id===id); startQuiz(s==='oku' ? u.r : s==='test' ? [...u.g,...u.r] : u.g, 'unit', v); },
+  quiz(v) { const [id,s] = v.split(':'), u = units.find(x=>x.id===id); startQuiz(s==='cikmis' ? u.p : s==='oku' ? u.r : s==='test' ? [...u.g,...u.r] : u.g, 'unit', v); },
   mist() { const i = mistDue().slice(0,10).map(x=>Q[x]); if (i.length) startQuiz(i,'mist'); },
   weak() { startQuiz(weakItems(),'weak'); },
   unit(v) { const u = units.find(x=>x.id===v); view = { type:'unit', unit:u }; render(); },
@@ -313,7 +324,7 @@ const ACT = {
 };
 VIEW.unit = () => { const u = view.unit; return `<div class="top"><button data-a="close" aria-label="Kapat">✕</button></div><h1>${u.title}</h1>` + (u.kind==='sun' ? task('lesson',u.id+':test','Karışık test',`${u.g.length+u.r.length} soru`,res(doneOf(u,'test')),doneOf(u,'test'))
   : task('lesson',u.id+':gramer','Gramer',`Anlatım ve ${u.g.length} soru`,res(doneOf(u,'gramer')),doneOf(u,'gramer')) + task('quiz',u.id+':oku','Okuma',`${u.passages.length} paragraf, ${u.r.length} soru`,res(doneOf(u,'oku')),doneOf(u,'oku')))
-  + (u.words.length ? `<h2>Günün kelimeleri</h2><div class="card">${u.words.map(w=>`<div class="row"><b>${esc(w[0])}</b><span>${esc(w[2])}</span></div>`).join('')}</div>` : ''); };
+  + (u.p.length ? pastTask(u) : '') + (u.words.length ? `<h2>Günün kelimeleri</h2><div class="card">${u.words.map(w=>`<div class="row"><b>${esc(w[0])}</b><span>${esc(w[2])}</span></div>`).join('')}</div>` : ''); };
 
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) ACT[b.dataset.a](b.dataset.v, b); });
 document.addEventListener('input', e => { if (e.target.id === 'find') $('#wl').innerHTML = wordList(e.target.value.trim()); });
@@ -345,7 +356,9 @@ if ('serviceWorker' in navigator && !new URLSearchParams(location.search).has('n
   navigator.serviceWorker.register('sw.js').then(reg => {
     const offer = w => { const b = $('#banner'); b.hidden = false; b.innerHTML = '<span>Yeni içerik hazır</span><button>Yükle</button>'; b.querySelector('button').onclick = () => { navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once:true }); w.postMessage('gec'); }; };
     if (reg.waiting && navigator.serviceWorker.controller) offer(reg.waiting);
-    reg.addEventListener('updatefound', () => { const w = reg.installing; w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) offer(w); }); });
+    const watch = w => w && w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) offer(w); });
+    watch(reg.installing);
+    reg.addEventListener('updatefound', () => watch(reg.installing));
     document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(()=>{}); });
   }).catch(()=>{});
 }
